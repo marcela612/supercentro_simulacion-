@@ -1,0 +1,8 @@
+Metrica,Valor
+Tasa_llegada_clientes_por_minuto,1.8
+Total_clientes_generados,917
+Clientes_post_warmup,761
+Punto_corte_warmup,52
+Tiempo_espera_promedio_global_min,409.7
+Umbral_tolerancia_min,2
+Sistema_suficiente,NO
