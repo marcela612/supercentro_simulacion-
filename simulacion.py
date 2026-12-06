@@ -38,6 +38,11 @@ TIEMPO_SIMULACION_MINUTOS = 500
 VENTANA_PROMEDIO_MOVIL = 50
 TOLERANCIA_ESTABILIZACION = 0.05
 
+# Comparación de escenarios con más cajeros
+UMBRAL_ESPERA_MIN = 2
+MAX_CAJEROS = 18
+REPETICIONES = 300
+
 np.random.seed(42)
 
 print(f"\n{'='*60}")
@@ -141,6 +146,58 @@ def ejecutar_simulacion():
     
     return cajeros, tiempos_llegada
 
+def evaluar_filas_separadas():
+    """Carga de cada cajero si se separan las filas por tipo de usuario.
+
+    La carga es llegadas por minuto x minutos de atención. Si es 1 o más,
+    llega más trabajo del que el cajero puede atender y la fila no deja de crecer.
+    """
+    filas = {
+        'Exprés': ['Rapido'],
+        'Normal': ['Normal'],
+        'Lento': ['Lento', 'Muy Lento'],
+    }
+    datos = []
+    for nombre, tipos in filas.items():
+        carga = LAMBDA_LLEGADAS_POR_MINUTO * sum(
+            tipos_usuario[t]['prob'] * tipos_usuario[t]['media_servicio_min'] for t in tipos)
+        datos.append({'Cajero': nombre, 'Carga': round(carga, 2), 'Estable': 'SI' if carga < 1 else 'NO'})
+    return pd.DataFrame(datos)
+
+def simular_espera_promedio(num_cajeros, rng):
+    """Espera promedio de una corrida, con las mismas reglas de ejecutar_simulacion."""
+    probs = [d['prob'] for d in tipos_usuario.values()]
+    medias = np.array([d['media_servicio_min'] for d in tipos_usuario.values()])
+
+    n = rng.poisson(LAMBDA_LLEGADAS_POR_MINUTO * TIEMPO_SIMULACION_MINUTOS)
+    llegadas = np.sort(rng.uniform(0, TIEMPO_SIMULACION_MINUTOS, n))
+    servicios = rng.exponential(medias[rng.choice(len(medias), size=n, p=probs)])
+
+    libre = [0.0] * num_cajeros
+    espera_total = 0.0
+    for i, (llegada, servicio) in enumerate(zip(llegadas.tolist(), servicios.tolist())):
+        cajero = i % num_cajeros
+        inicio = max(llegada, libre[cajero])
+        espera_total += inicio - llegada
+        libre[cajero] = inicio + servicio
+    return espera_total / n
+
+def evaluar_escenarios():
+    """Espera promedio para cada cantidad de cajeros, sobre varias corridas."""
+    media_servicio = sum(d['prob'] * d['media_servicio_min'] for d in tipos_usuario.values())
+    datos = []
+    for num in range(NUM_CAJEROS, MAX_CAJEROS + 1):
+        # Generador propio: no altera los resultados de la simulación principal
+        rng = np.random.default_rng(42)
+        espera = np.mean([simular_espera_promedio(num, rng) for _ in range(REPETICIONES)])
+        datos.append({
+            'Cajeros': num,
+            'Carga_por_cajero': round(LAMBDA_LLEGADAS_POR_MINUTO * media_servicio / num, 2),
+            'Espera_promedio_min': round(espera, 2),
+            'Cumple_objetivo': 'SI' if espera <= UMBRAL_ESPERA_MIN else 'NO',
+        })
+    return pd.DataFrame(datos)
+
 # ==================================================
 # 4. FUNCIONES DE GRÁFICAS
 # ==================================================
@@ -238,6 +295,20 @@ def graficar_comparacion_cajeros(cajeros, warmup_corte):
                f'{valor:.3f} min', ha='center', va='bottom', fontweight='bold')
     
     ax.grid(axis='y', alpha=0.3)
+    plt.tight_layout()
+    return fig
+
+def graficar_escenarios(df):
+    fig, ax = plt.subplots(figsize=(10, 6))
+    ax.plot(df['Cajeros'], df['Espera_promedio_min'], marker='o', color='steelblue', linewidth=2)
+    ax.axhline(UMBRAL_ESPERA_MIN, color='green', linestyle='--', label=f'Objetivo: {UMBRAL_ESPERA_MIN} min')
+    ax.set_yscale('log')
+    ax.set_xticks(df['Cajeros'])
+    ax.set_xlabel('Número de cajeros')
+    ax.set_ylabel('Espera promedio (minutos, escala logarítmica)')
+    ax.set_title('D. Espera promedio según el número de cajeros', fontsize=13, fontweight='bold')
+    ax.legend()
+    ax.grid(True, alpha=0.3)
     plt.tight_layout()
     return fig
 
@@ -388,10 +459,10 @@ def main():
     
     tiempo_espera_global = np.mean(todos_tiempos_espera) if todos_tiempos_espera else 0
     print(f"\nTiempo de espera promedio: {tiempo_espera_global:.1f} minutos")
-    print(f"Umbral de tolerancia: 2 minutos")
+    print(f"Umbral de tolerancia: {UMBRAL_ESPERA_MIN} minutos")
     
-    if tiempo_espera_global > 2:
-        print(f"Estado: ❌ INSUFICIENTE (excede por {tiempo_espera_global - 2:.1f} min)")
+    if tiempo_espera_global > UMBRAL_ESPERA_MIN:
+        print(f"Estado: ❌ INSUFICIENTE (excede por {tiempo_espera_global - UMBRAL_ESPERA_MIN:.1f} min)")
     else:
         print(f"Estado: ✅ SUFICIENTE")
     
@@ -412,8 +483,8 @@ def main():
             total_post,
             warmup_corte,
             round(tiempo_espera_global, 1),
-            2,
-            'NO' if tiempo_espera_global > 2 else 'SI'
+            UMBRAL_ESPERA_MIN,
+            'NO' if tiempo_espera_global > UMBRAL_ESPERA_MIN else 'SI'
         ]
     }
     
@@ -421,15 +492,27 @@ def main():
     df_resumen.to_csv('resultados/resumen_general.csv', index=False)
     print("\n✅ Guardado: resultados/resumen_general.csv")
     
-    print("""
-    🎯 ESTRATEGIA PROPUESTA: SEGREGACIÓN DE COLAS
+    # Opción 1: separar las filas por tipo de usuario, con los mismos 3 cajeros
+    df_filas = evaluar_filas_separadas()
+    df_filas.to_csv('resultados/filas_separadas.csv', index=False)
+    print("\nOpción 1: separar las filas por tipo de usuario (3 cajeros)")
+    print(df_filas.to_string(index=False))
+    inestables = df_filas.loc[df_filas['Estable'] == 'NO', 'Cajero'].tolist()
+    if inestables:
+        print(f"No resuelve el problema: la fila sigue creciendo en {', '.join(inestables)}.")
     
-    ┌─────────────────────────────────────────────────────────────┐
-    │  CAJERO 1 (EXPRÉS) → Solo usuarios RÁPIDOS (25%)           │
-    │  CAJERO 2 (NORMAL) → Solo usuarios NORMALES (20%)          │
-    │  CAJERO 3 (LENTO)  → Solo usuarios LENTOS + MUY LENTOS (55%)│
-    └─────────────────────────────────────────────────────────────┘
-    """)
+    # Opción 2: abrir más cajeros
+    print(f"\nOpción 2: abrir más cajeros ({REPETICIONES} corridas por escenario)")
+    df_escenarios = evaluar_escenarios()
+    df_escenarios.to_csv('resultados/escenarios_cajeros.csv', index=False)
+    print(df_escenarios.to_string(index=False))
+    
+    estables = df_escenarios[df_escenarios['Carga_por_cajero'] < 1]
+    cumplen = df_escenarios[df_escenarios['Cumple_objetivo'] == 'SI']
+    if not estables.empty:
+        print(f"\nMínimo para que las filas no crezcan sin límite: {estables['Cajeros'].min()} cajeros")
+    if not cumplen.empty:
+        print(f"Mínimo para cumplir el objetivo de {UMBRAL_ESPERA_MIN} min: {cumplen['Cajeros'].min()} cajeros")
     
     # ==================================================
     # Generar y guardar gráficas
@@ -454,6 +537,10 @@ def main():
     fig_distribucion.savefig('graficas/distribucion_usuarios.png', dpi=150, bbox_inches='tight')
     print("✅ Guardado: graficas/distribucion_usuarios.png")
     
+    fig_escenarios = graficar_escenarios(df_escenarios)
+    fig_escenarios.savefig('graficas/escenarios_cajeros.png', dpi=150, bbox_inches='tight')
+    print("✅ Guardado: graficas/escenarios_cajeros.png")
+    
     plt.show()
     
     print("\n" + "="*60)
@@ -465,10 +552,13 @@ def main():
     print("      🖼️ eliminacion_transitorio.png")
     print("      🖼️ comparacion_cajeros.png")
     print("      🖼️ distribucion_usuarios.png")
+    print("      🖼️ escenarios_cajeros.png")
     print("   📂 resultados/")
     print("      📄 estadisticas_cajeros.csv")
     print("      📄 distribucion_usuarios.csv")
     print("      📄 resumen_general.csv")
+    print("      📄 filas_separadas.csv")
+    print("      📄 escenarios_cajeros.csv")
     
     return cajeros, warmup_corte
 

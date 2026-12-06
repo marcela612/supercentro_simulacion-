@@ -1,74 +1,91 @@
-#  Simulación del Sistema de Pagos - Centro Comercial Supercentro
+# Simulación de cajeros de pago: centro comercial Supercentro
 
-> Proyecto académico para el Módulo 4 - Actividad Didáctica 2  
-> **Modelo de colas M/M/1 con 3 cajeros independientes**
+¿Bastan 3 cajeros por salida para el pago del parqueadero de un centro comercial? Este proyecto lo responde con una simulación de eventos discretos en Python.
 
----
+**Respuesta:** no. Con 3 cajeros la espera promedio fue de **409,7 minutos**, frente a un objetivo de 2. Hacen falta al menos **8 cajeros** para que las filas no crezcan sin límite y **16** para cumplir el objetivo.
 
-##  Tabla de Contenidos
+Proyecto académico, Módulo 4, Actividad Didáctica 2. Puedes probar una versión interactiva en [mi portafolio](https://marcela612.github.io/#p-sim).
 
-1. [Descripción del Proyecto](#descripción-del-proyecto)
-2. [Problema Planteado](#problema-planteado)
-3. [Modelo Matemático](#modelo-matemático)
-4. [Metodología](#metodología)
-5. [Resultados Obtenidos](#resultados-obtenidos)
-6. [Estrategia de Mejora](#estrategia-de-mejora)
-7. [Cómo Ejecutar](#cómo-ejecutar)
-8. [Estructura del Proyecto](#estructura-del-proyecto)
-9. [Conclusiones](#conclusiones)
+## El problema
 
----
+Cada salida tiene 3 cajeros con filas independientes. Llegan 1,8 personas por minuto (108 por hora) y el tiempo de atención depende del tipo de usuario:
 
-##  Descripción del Proyecto
+| Tipo de usuario | Porcentaje | Atención promedio |
+| --- | ---: | ---: |
+| Rápido | 25 % | 1 minuto |
+| Normal | 20 % | 3 minutos |
+| Lento | 30 % | 5 minutos |
+| Muy lento | 25 % | 7 minutos |
 
-Este proyecto simula el **sistema de pago de parqueaderos** del centro comercial **Supercentro**, específicamente analizando si los **3 cajeros disponibles por cada salida** son suficientes para atender la demanda actual de usuarios.
+## El modelo
 
-El modelo utiliza **simulación de eventos discretos** con colas **M/M/1** (Markovianas), donde:
-- **M** = llegadas Markovianas (distribución Poisson)
-- **M** = servicio Markoviano (distribución exponencial)
-- **1** = un servidor por cola
+- Las llegadas siguen un proceso de Poisson.
+- El tiempo de atención de cada tipo de usuario es exponencial.
+- Cada persona se asigna por turno a un cajero, no cambia de fila y no se retira.
+- La corrida principal dura 500 minutos y usa una semilla fija, así que siempre da el mismo resultado.
 
----
+En promedio, atender a una persona toma 4,1 minutos. La carga de cada cajero es:
 
-##  Problema Planteado
+```text
+ρ = llegadas por minuto × minutos de atención ÷ cajeros = 1,8 × 4,1 ÷ 3 = 2,46
+```
 
-El centro comercial tiene **3 cajeros por salida** con filas independientes (sin cambio ni deserción). La velocidad de atención varía según el **tipo de usuario**:
+Para que una fila sea estable, ρ debe ser menor que 1. Con 2,46 llega más del doble del trabajo que los cajeros pueden atender.
 
-| Tipo de Usuario | Porcentaje | Media de Servicio |
-|----------------|------------|-------------------|
-| Rápido | 25% | 1 minuto |
-| Normal | 20% | 3 minutos |
-| Lento | 30% | 5 minutos |
-| Muy Lento | 25% | 7 minutos |
+## Resultados con 3 cajeros
 
-**Tasa de llegadas:** 1.8 clientes por minuto (108 clientes/hora)
+| Cajero | Personas atendidas | Atención promedio (min) | Espera promedio (min) |
+| --- | ---: | ---: | ---: |
+| 0 | 254 | 3,59 | 334,0 |
+| 1 | 254 | 3,84 | 422,5 |
+| 2 | 253 | 4,38 | 472,9 |
 
-### Preguntas a responder:
+El cajero 0 tuvo el menor tiempo promedio de atención y el cajero 2, el mayor. La proporción simulada de cada tipo de usuario quedó a menos de 2 puntos porcentuales de la teórica.
 
-- ✅ ¿Con 3 cajeros es suficiente o se necesitan más?
-- ✅ ¿Cuál cajero tiene el menor y mayor tiempo promedio de atención?
-- ✅ ¿Cuál es la distribución real de usuarios por tipo?
-- ✅ ¿Qué estrategia se puede implementar para mejorar el servicio?
+## Estrategia de mejora
 
----
+### Opción 1: separar las filas por tipo de usuario
 
-##  Modelo Matemático
+| Cajero | Usuarios | Carga (ρ) | ¿Estable? |
+| --- | --- | ---: | --- |
+| Exprés | Rápidos | 0,45 | Sí |
+| Normal | Normales | 1,08 | No |
+| Lento | Lentos y muy lentos | 5,85 | No |
 
-### Teoría de Colas M/M/1
+Ayuda a los usuarios rápidos, pero no resuelve el problema: dos de las tres filas siguen creciendo.
 
-Para un sistema M/M/1 en estado estable:
+### Opción 2: abrir más cajeros
 
-- **λ (lambda)** = tasa de llegadas (clientes/tiempo)
-- **μ (mu)** = tasa de servicio (clientes/tiempo)
-- **ρ (rho)** = factor de utilización = λ/μ
+| Cajeros | Carga (ρ) | Espera promedio (min) |
+| ---: | ---: | ---: |
+| 3 | 2,46 | 366,2 |
+| 8 | 0,92 | 19,4 |
+| 12 | 0,61 | 4,1 |
+| 15 | 0,49 | 2,1 |
+| **16** | **0,46** | **1,8** |
 
-**Condición de estabilidad:** ρ < 1 (si ρ ≥ 1, la cola crece infinitamente)
+![Espera promedio según el número de cajeros](graficas/escenarios_cajeros.png)
 
-### Parámetros del Modelo
+Cada escenario promedia 300 corridas de 500 minutos e incluye el arranque del sistema. Por eso, con 3 cajeros da 366,2 y no los 409,7 de la corrida principal, que descarta el arranque.
 
-```python
-λ = 1.8 clientes/minuto (total)
-μ_rápido = 1 cliente/minuto
-μ_normal = 0.333 clientes/minuto
-μ_lento = 0.2 clientes/minuto
-μ_muy_lento = 0.143 clientes/minuto
+## Límites del modelo
+
+- El enunciado lo plantea como M/M/1. Al mezclar cuatro tipos de usuario, el tiempo de atención deja de ser exponencial, y con la asignación por turnos las llegadas a cada cajero tampoco son Poisson. Por eso las conclusiones salen de la simulación y no de las fórmulas M/M/1.
+- Con 3 cajeros no existe un estado estable. La espera sigue creciendo mientras dure la simulación, así que los 409,7 minutos corresponden a una jornada de 500.
+
+## Cómo ejecutarlo
+
+Necesitas Python 3.9 o superior.
+
+```bash
+git clone https://github.com/marcela612/supercentro_simulacion-.git
+cd supercentro_simulacion-
+pip install -r requirements.txt
+python simulacion.py
+```
+
+El programa guarda las tablas en `resultados/` y las gráficas en `graficas/`. Al final abre las gráficas en ventanas.
+
+## Autoría
+
+Yuri Marcela Cuervo Quintero, [@marcela612](https://github.com/marcela612)
